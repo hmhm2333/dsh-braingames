@@ -32,7 +32,7 @@ export const GAME_REGISTRY = [
     trainingProcesses: ['心理旋转', '形状匹配', '空间表征'],
     interaction: '鼠标单击破口',
     description: '想象手持木板旋转后的形状，从船体多个破口中选出匹配处；点击前不显示旋转过程。',
-    rulesVersion: 1, originalRulesKey: 'oyNDvVULoiBGXdtYOk9mW47YaKnDtS4fz9XXq1jLkF8',
+    rulesVersion: 2, originalRulesKey: 'oyNDvVULoiBGXdtYOk9mW47YaKnDtS4fz9XXq1jLkF8',
     atlas: {stem: 'whale', fields: ['image', 'width', 'height', 'clips', 'frames']},
   },
   {
@@ -41,7 +41,7 @@ export const GAME_REGISTRY = [
     trainingProcesses: ['带符号心算', '横纵坐标差计算', '多步位移规划'],
     interaction: '鼠标左键加位移，右键减位移',
     description: '根据热气球与星星的坐标差，挑选云朵组合位移。左键加坐标，右键减坐标，逐步飞抵目标位置。',
-    rulesVersion: 1, originalRulesKey: 'MThBfs100DVQ1ifQSC9u-xmkoVoLpo06nJHp0heNR9A',
+    rulesVersion: 2, originalRulesKey: 'MThBfs100DVQ1ifQSC9u-xmkoVoLpo06nJHp0heNR9A',
     atlas: {stem: 'motion', fields: ['fps', 'end', 'dockFrame', 'pushFrame', 'landingFrame', 'smileFrame', 'layers', 'atlas']},
   },
   {

@@ -22,7 +22,7 @@
 
 </div>
 
-**Let the agent work, play a few rounds, then get back to the task. Pick up where you left off whenever you have a moment.** Games run over the DSH workspace. Click an empty area to use the workspace underneath.
+**Let the agent work, play a few rounds, then get back to the task. Pick up where you left off whenever you have a moment.** Games run over the DSH workspace. Click an empty area to use the workspace underneath. If you open a game while the current task is running, the game pauses when that task finishes, even if other tasks are still running. You can resume the same round.
 
 <p align="center">
   <img src="assets/readme/workspace.webp" alt="dsh-braingames in DeepSeek Harness" width="900" />
@@ -43,19 +43,19 @@ DeepSeek-chan is the whale girl fans also call [Blue Dafeiyu](https://xn--pssy23
 | **Rice & Bubbles** | Response inhibition, selective attention | Press Space to catch food. Skip empty bubbles, food in bubbles, and food shown on the red card. The time to decide gets shorter. |
 | **DeepSeek-chan's Café** | Working memory updating, spaced recall | Wait for the guest to stop. Remember any new order. When a regular gives no new order, serve their last order. More guests join as you play. |
 | **Theseus's Boat** | Visuospatial representation, mental rotation | Picture the plank rotated and choose the matching gap. Later rounds have trickier shapes and more gaps to choose from. |
-| **DeepSeek-chan's Balloon** | Mental arithmetic with signed numbers, planning several moves ahead | Left click to add a cloud’s offset. Right click to subtract it. Ride the clouds to the star. Later levels take more moves. |
+| **DeepSeek-chan's Balloon** | Mental arithmetic with signed numbers, planning several moves ahead | Left click to add a cloud’s offset. Right click to subtract it. The blue dot under the basket marks your position. Aim for the center of the star. Both axes run from 0 to 100 at the same scale. A hint appears when only one direction is available. Undo restores a cloud without refunding time. Hold and drag to pan. |
 | **Catch Claude-chan!** | Tracking several targets, remembering arrival order, prioritizing actions | Watch when each fish arrives. When the net is ready, scoop the fish that has been there longest. Lose a light whenever a fish turns into Claude-chan. |
 
 In **Catch Claude-chan!**, the first group arrives together. Watch the ordinary fish swim away safely. After scooping a fish, wait for the net to be ready again.
 
 ## Install
 
-The current public release is `1.2.0`. It requires **DeepSeek Harness `0.2.2-rc.1` or later** (`>=0.2.2-rc.1`).
+The current public release is `1.3.0`. It requires **DeepSeek Harness `0.2.2-rc.1` or later** (`>=0.2.2-rc.1`).
 
 In DSH, open **Plugins → Add plugin**, select the npm registry, and enter the following package name. [npm package](https://www.npmjs.com/package/dsh-braingames)
 
 ```text
-dsh-braingames@1.2.0
+dsh-braingames@1.3.0
 ```
 
 If you have the `dsh` command configured, choose the command for your client.
@@ -63,25 +63,25 @@ If you have the `dsh` command configured, choose the command for your client.
 **Desktop client** (use the `dsh` command registered by the client)
 
 ```bash
-dsh plugin --profile desktop add dsh-braingames@1.2.0
+dsh plugin --profile desktop add dsh-braingames@1.3.0
 ```
 
 **Standalone Web**
 
 ```bash
-dsh plugin --profile web add dsh-braingames@1.2.0
+dsh plugin --profile web add dsh-braingames@1.3.0
 ```
 
-You can also paste the GitHub package URL into **Add plugin**. [Release notes](https://github.com/hmhm2333/dsh-braingames/releases/tag/v1.2.0)
+You can also paste the GitHub package URL into **Add plugin**. [Release notes](https://github.com/hmhm2333/dsh-braingames/releases/tag/v1.3.0)
 
 ```text
-https://github.com/hmhm2333/dsh-braingames/releases/download/v1.2.0/dsh-braingames-1.2.0.tgz
+https://github.com/hmhm2333/dsh-braingames/releases/download/v1.3.0/dsh-braingames-1.3.0.tgz
 ```
 
 Or use the Git URL pinned to the same version.
 
 ```text
-git+https://github.com/hmhm2333/dsh-braingames.git#v1.2.0
+git+https://github.com/hmhm2333/dsh-braingames.git#v1.3.0
 ```
 
 After installing, open a conversation and click the **game icon to the left of the file button in the task header**. You can start a game while idle, too.
@@ -118,9 +118,11 @@ Best scores are stored in the client or browser on this device. The options abov
 
 **View personal bests** shows each game's top 10 scores for its current rules. Best scores from 1.0.0 still appear on the results screen. Open **Record backup** to export or restore local round scores and compressed decision records. Import skips records you already have.
 
+**Upgrading from 1.2.0**　The balloon and boat leaderboards start fresh under the new rules. Earlier records stay on your device. The other three leaderboards carry over. Goldfish logs now distinguish time on screen from the wait after the net becomes ready.
+
 ### Agent challenge
 
-A colleague suggested a slightly unforgiving rule. **Miss the score goal, and your next task has to wait.** The ship repair game defaults to **60 planks**. Finish with **59**, and new tasks are paused. Meet the goal in whatever game you play next, or turn the challenge off to resume.
+A colleague suggested a slightly unforgiving rule. **Miss the score goal, and your next task has to wait.** The ship repair game defaults to **60 planks**. Finish with **59**, and new tasks are paused. Reach the goal in the next game to resume sending as soon as DSH confirms your score. Keep playing for a higher score without recording a second round. Click the locked input to sync again or turn off the challenge.
 
 The switch is at the bottom of the `dsh-braingames` plugin details page and is off by default. Every game has an adjustable target. The other defaults are 30 café orders, 150 seconds in Rice & Bubbles, 20 balloon stars, and 150 seconds in the goldfish game.
 

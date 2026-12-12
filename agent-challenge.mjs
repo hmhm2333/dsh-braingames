@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
 import {createServer} from 'node:http';
@@ -48,15 +48,64 @@ export function applyAgentChallenge(ctx, {
   const hookPathSafe = !/["%$!\x60\r\n]/.test(hookPath);
   const hookConfig = agent => hookPathSafe ? agent.config('node "' + hookPath + '" ' + key + ' ' + agent.id) : null;
   const observed = new Set();
-  let round = null;
+  const watchers = new Set();
+  let epoch = randomUUID(), revision = 0, lastPass = 0, round = null;
   let bridgeStart;
+
+  function notify() {
+    for (const wake of watchers) wake();
+  }
 
   function state() {
     const scope = getScope();
-    if (scope === 'off') round = null;
+    if (scope === 'off' && epoch) {
+      epoch = null;
+      revision = lastPass = 0;
+      round = null;
+      notify();
+    } else if (scope !== 'off' && !epoch) epoch = randomUUID();
     const targetScore = round ? getTargets()[round.gameId] : null;
-    return {scope, gameId: round?.gameId ?? null, score: round?.score ?? null, targetScore,
+    return {scope, epoch, revision, id: round?.id ?? null, gameId: round?.gameId ?? null, score: round?.score ?? null, targetScore,
       locked: round !== null && round.score < targetScore, localAvailable};
+  }
+
+  function record({id, gameId, score, epoch: origin, revision: base}) {
+    const current = state();
+    if (!epoch || origin !== epoch || base > revision) return 'stale';
+    const passed = score >= getTargets()[gameId];
+    if (id === current.id) {
+      if (current.gameId !== gameId) return 'stale';
+      if (score <= current.score) return 'duplicate';
+    } else if (base !== revision) {
+      // A concurrent pass can clear a miss. Never cross another pass or
+      // relock after one, even if the original response was lost.
+      if (base < lastPass || (current.locked ? !passed : !lastPass)) return 'stale';
+    }
+    round = {id, gameId, score};
+    revision++;
+    // Improving the same score is not a second pass. A round that started
+    // after the unlock must still count even if the final score arrives first.
+    if (passed && (id !== current.id || current.locked)) lastPass = revision;
+    notify();
+    return 'accepted';
+  }
+
+  // One cancellable wait per enabled window. Comparing before subscribing
+  // also catches a change between the initial snapshot and this request.
+  function watch(request) {
+    const after = new URL(request.url).searchParams.get('after');
+    if (!after || !state().epoch || after !== epoch + ':' + revision || request.signal.aborted) return;
+    return new Promise(resolve => {
+      function wake() {
+        clearTimeout(timer);
+        watchers.delete(wake);
+        request.signal.removeEventListener('abort', wake);
+        resolve();
+      }
+      const timer = setTimeout(wake, 25000);
+      watchers.add(wake);
+      request.signal.addEventListener('abort', wake, {once: true});
+    });
   }
 
   const server = createServer((request, response) => {
@@ -93,6 +142,12 @@ export function applyAgentChallenge(ctx, {
     return {...current, bridgeError: bridgeError ?? null, agents: inventory};
   }
 
+  ctx.on('loader/volatile-update', paths => {
+    if (paths.some(([field]) => field === 'agentChallengeScope' || field === 'agentChallengeTargets')) {
+      state();
+      notify();
+    }
+  });
   ctx.on('agent/pre-step', async ({step}, next) => {
     if (step === 1 && state().locked) {
       ctx.logger('braingames-agent-challenge').info(blockReason());
@@ -104,13 +159,14 @@ export function applyAgentChallenge(ctx, {
     if (request.method === 'POST') {
       const result = await readSmallJson(request);
       if (!Object.hasOwn(DEFAULT_CHALLENGE_TARGETS, result?.gameId) || !Number.isSafeInteger(result.score) || result.score < 0 ||
-          !Number.isSafeInteger(result.finishedAt) || result.finishedAt <= 0) {
+          typeof result.id !== 'string' || !/^[0-9a-f]{32}$/.test(result.id) ||
+          typeof result.epoch !== 'string' || !result.epoch || !Number.isSafeInteger(result.revision) || result.revision < 0) {
         return Response.json({error: 'Invalid BrainGames round settlement'}, {status: 400});
       }
-      if (state().scope !== 'off' && (!round || result.finishedAt > round.finishedAt)) {
-        round = {gameId: result.gameId, score: result.score, finishedAt: result.finishedAt};
-      }
+      const outcome = record(result);
+      return json({...await status(), outcome});
     }
+    await watch(request);
     return json(await status());
   }}), 'BrainGames Agent challenge');
   // Connection's exact routes admit owner Peers and enforce browser request trust.
@@ -138,6 +194,7 @@ export function applyAgentChallenge(ctx, {
     }
   }}), 'BrainGames Agent hook installation');
   ctx.effect(() => async () => {
+    notify();
     await bridgeStart;
     if (!server.listening) return;
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

@@ -65,6 +65,7 @@ function handleEvents(){
 function cancelLoop(){if(raf!==null)cancelAnimationFrame(raf);if(lobbyTimer!==null)clearTimeout(lobbyTimer);raf=null;lobbyTimer=null;lastWall=null;}
 function render(){
   const s=session?.snapshot();const t=['playing','paused'].includes(view)?s.clockMs:lobbyClock;
+  if(view==='playing'||view==='paused')options.onPracticeScore?.(Math.floor(s.survivedMs/1000));
   scene.draw(t,s,view);
   for(const event of scene.drainFeedback()){log({type:'pixel_feedback',feedback:event.type,outcome:event.outcome,atMs:event.atMs});if(event.type!=='grasp')sound.play(event.type==='bubble-mistake'?'pop':event.type);}
 }

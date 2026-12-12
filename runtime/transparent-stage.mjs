@@ -6,7 +6,8 @@ export function createTransparentStage(container,options={}){
   if(!(container instanceof HTMLElement))throw TypeError('Stage container must be an HTMLElement');
   if(container.querySelector(':scope > [data-braingames-stage]'))throw Error('Stage is already mounted');
   const practice=options.onPracticeRecord&&!options.qa?createPracticeTracker({
-    gameId:options.kind,rules:options.practiceRules,write:options.onPracticeRecord,writePart:options.onPracticePart,saved:options.practiceCheckpoint
+    gameId:options.kind,rules:options.practiceRules,write:options.onPracticeRecord,writePart:options.onPracticePart,saved:options.practiceCheckpoint,
+    onPracticeStart:options.onPracticeStart,getChallengeTarget:options.getChallengeTarget,onChallengeReached:options.onChallengeReached
   }):null;
   const wrapper=document.createElement('div');wrapper.dataset.braingamesStage='';wrapper.tabIndex=-1;
   Object.assign(wrapper.style,{position:'absolute',inset:0,isolation:'isolate',overflow:'hidden',pointerEvents:'none',visibility:'hidden'});
@@ -137,13 +138,14 @@ export function createTransparentStage(container,options={}){
     beforePlay:async()=>{if(!foreground)await bringToForeground({resume:false});return foreground&&!disposing;},
     isVisible:()=>visible,canRandom:options.canRandom,onRandom:options.onRandom,
     onReload:options.onReload,onViewChange(view){syncPractice(view);options.onGameChange?.();},
-    onPracticeResult:result=>practice?.finish(result),onPracticeDecision:practice?.recordDecision,
+    onPracticeResult:result=>practice?.finish(result),onPracticeDecision:practice?.recordDecision,onPracticeScore:practice?.observeScore,
     onExit:()=>background('manual',{visible:false})});
   const style=document.createElement('style');
   style.textContent=options.stageStyle+':host([data-presentation="frozen"]) *,:host([data-presentation="frozen"]) button{pointer-events:none!important}:host([data-presentation="frozen"]) [data-game-resume]{pointer-events:auto!important;cursor:pointer!important}:host([data-presentation="frozen"]) [data-game-resume]::after{content:"";position:absolute;right:0;top:0;width:12px;height:12px;pointer-events:none;background:linear-gradient(90deg,#fff8e4 0 3px,transparent 3px);clip-path:polygon(0 0,30% 0,30% 100%,0 100%,0 0,65% 0,95% 0,95% 100%,65% 100%);opacity:.8}';
   gameHost.shadowRoot.append(style);
   const ready=(async()=>{
     const success=await game.ready;
+    if(success&&options.practiceCheckpoint&&!disposing)practice?.checkChallenge();
     if(success)for(const node of game.getRoot().querySelectorAll('[aria-modal]'))node.removeAttribute('aria-modal');
     return success;
   })();
@@ -162,5 +164,6 @@ export function createTransparentStage(container,options={}){
     return disposePromise;
   }
   return{ready,foreground:bringToForeground,background,preview,freezeVisible,checkpoint:()=>game.checkpoint?.()??null,practiceCheckpoint:()=>practice?.checkpoint()??null,isVisible:()=>visible,dispose,getDiagnostics,getMode:()=>foreground?'foreground':'background',getRunState:()=>game.getRunState(),setKeepVisible:value=>{retainVisible=value;},setAvailability:value=>game.setAvailability(value),consumeShortcutYield(){const yielded=shortcutYield;shortcutYield=false;return yielded;},
+    checkChallenge:()=>practice?.checkChallenge(),
     ...(options.qa===true?{review:game.review,configure:game.configure}:{})};
 }

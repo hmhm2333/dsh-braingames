@@ -118,16 +118,18 @@ export const GAME_COPY={
     "ruleNote": "借云移动气球，到达星星处",
     "feedback": {
       "controls": "左键加上云坐标，右键减去云坐标",
-      "edge": "会飞出边界",
+      "onlyAdd": "左键加",
+      "onlySubtract": "右键减",
+      "unavailable": "暂不可用",
       "cold": "时间到了",
       "spent": "风力用尽了",
       "timeout": "时间到了，扣一颗心。",
       "empty": "风力用尽了，扣一颗心。",
       "add": "加上这朵云的坐标。",
       "subtract": "减去这朵云的坐标。",
-      "moved": "移到 {point}，已换新云。",
-      "needsWind": "借助云移动气球到星星处。",
-      "unreachable": "剩下的云到不了星星处。",
+      "undo": "退一步",
+      "stranded": "没有落点\n退一步",
+      "redeal": "没有落点\n换一题",
       "star": "在 {point} 摘到了星星。",
       "landed": "停在 {point}。"
     }

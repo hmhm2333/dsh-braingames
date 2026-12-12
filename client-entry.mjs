@@ -1,8 +1,9 @@
 import React from 'react';
 import {createReadinessTracker,createStateSnapshot,readRows} from './task-state.mjs';
-import {createTaskAttentionMonitor} from './task-attention.mjs';
+import {createTaskAttentionMonitor,taskRuns} from './task-attention.mjs';
 import {createGameRuntime} from './runtime/session-runtime.mjs';
-import {GAME_CATALOG} from './games.mjs';
+import {GAME_CATALOG,DEFAULT_CHALLENGE_TARGETS} from './games.mjs';
+import {createChallengeSync} from './challenge-sync.mjs';
 import {BACKUP_WORDS, CHALLENGE_WORDS, SETTINGS_WORDS, localizedGameCopy, pluginLanguage, sharedWords} from './ui-copy.mjs';
 import {createRefreshStore} from './runtime/refresh-store.mjs';
 import {createPracticeStore} from './practice-store.mjs';
@@ -35,7 +36,8 @@ export function apply(ctx){
   }
   const practiceWriter=createPracticeWriter({store:practiceRecords,onChange:practiceChanged});
   let hasRunning=false,preferencesReady=false,preferenceSignature='',saving=false,settingsError='',editedField='',returnFocus=null;
-  let challenge=null,challengeError=false,challengeNotice=false,challengePreferences='',challengeSync=Promise.resolve();
+  let challenge=null,challengeError=false,challengeNotice=false,challengePreferences='',pendingScore=null;
+  let challengeMessage='',messageTimer=null;
   const hookConnections=new Map();
   let currentSessionId=null,refreshStore=null,bootSettled=false,bootError='',resumeError=false,bootstrapJob=null,viewportFailure=null;
   const canFit=game=>!container||(
@@ -60,9 +62,11 @@ export function apply(ctx){
     const pending=[...status.values()].some(row=>!!row.pendingInteraction);
     if(hasRunning!==running){hasRunning=running;refresh();}
     const unread=[...status.values()].some(row=>row.completionUnread===true);
-    runtime.observe({running,ready:ready&&preferencesReady&&bootSettled&&!bootError,attention:pending,unread}).catch(report);
-    if(isForeground()||runtime.status().loading&&runtime.status().presentation==='active'){
-      const s=snapshot(source),signal=attention.observe(s,s.readiness.generation);
+    const s=isForeground()||runtime.status().presentation==='active'?snapshot(source):null;
+    if(!s)readiness(state,generation,list.phase,source);
+    runtime.observe({running,ready:ready&&preferencesReady&&bootSettled&&!bootError,attention:pending,unread,taskRuns:s?taskRuns(s):undefined}).catch(report);
+    if(s&&(isForeground()||runtime.status().presentation==='active')){
+      const signal=attention.observe(s,s.readiness.generation);
       if(signal)runtime.background(signal.reason);
     }
   }
@@ -119,11 +123,14 @@ export function apply(ctx){
       s.mode==='foreground'?h('span',{'data-braingames-active':true,style:{display:'flex',alignItems:'center',gap:6,padding:'5px 10px',fontSize:13,opacity:.65}},h(GameIcon,{icon:active?.icon}),shared.headerPlaying):h('button',{'data-braingames-entry':true,type:'button',style:{...button,display:'flex',alignItems:'center',gap:6},
         disabled:s.loading||!s.ready&&!bootError||s.ready&&!s.canStart&&!s.hasRound,
         title:!s.canStart&&!s.hasRound?shared.noGames:active?localizedGameCopy(active.id,language).game.title:shared.appLabel,
-        onClick:()=>{if(bootError){dismissErrors=false;refresh();}else run(()=>api.open());}},h(GameIcon,{icon:active?.icon}),label),
+        onClick:()=>{if(bootError){dismissErrors=false;refresh();}else run(()=>api.open({sessionId}));}},h(GameIcon,{icon:active?.icon}),label),
+      challengeEnabled()&&challengeError?h('button',{type:'button',style:button,onClick:()=>void challengeSync.refresh(),
+        title:CHALLENGE_WORDS[language].readFailed},CHALLENGE_WORDS[language].retrySync):
+        challengeMessage?h('span',{role:'status','data-braingames-unlocked':true,style:{fontSize:13,marginLeft:6}},CHALLENGE_WORDS[language][challengeMessage]):null,
       s.presentation==='waiting'?h(PixelPopup,{lang:language==='zh'?'zh-CN':'en','data-braingames-invitation':true,'aria-label':shared.inviteLabel},
         h('p',{className:'braingames-popup-message'},h(GameIcon),pixelLabel(hasRunning?shared.invite:shared.inviteIdle)),
         h('div',{className:'braingames-popup-actions'},
-          h('button',{'data-braingames-accept':true,type:'button',onClick:()=>run(()=>api.open())},pixelLabel(shared.inviteAccept)),
+          h('button',{'data-braingames-accept':true,type:'button',onClick:()=>run(()=>api.open({sessionId}))},pixelLabel(shared.inviteAccept)),
           h('button',{'data-braingames-dismiss':true,type:'button',onClick:()=>runtime.dismissInvitation()},pixelLabel(shared.inviteDismiss)))):null);
   }
   const challengeEnabled=()=>{
@@ -167,29 +174,25 @@ export function apply(ctx){
     catch(error){console.error('Game settings save failed',error);settingsError=true;}
     finally{saving=false;refresh();}
   }
-  function syncChallenge(record){
-    challengeSync=challengeSync.then(async()=>{
-      if(unloaded)return;
-      try{
-        const response=await fetch(new URL('api/braingames/agent-challenge',document.baseURI),{
-          signal:resourceAbort.signal,...(record?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(record)}:{})
-        });
-        if(!response.ok)throw Error('BrainGames Agent challenge HTTP '+response.status);
-        const next=await response.json();
-        if(unloaded)return;
-        if(!next.locked||!challengeEnabled())challengeNotice=false;
-        challenge=next;challengeError=false;refresh();
-      }catch(error){
-        if(!unloaded){challengeError=true;console.error(error);refresh();}
-      }
-    });
-    return challengeSync;
+  const challengeSync=createChallengeSync({onChange({status,failed,pending}){
+    if(unloaded)return;
+    const released=challengeLocked()&&status?.locked===false&&status.gameId&&!failed;
+    challenge=status;challengeError=failed;pendingScore=pending;
+    if(!challengeLocked())challengeNotice=false;
+    if(released||challengeLocked()||!challengeEnabled()){
+      clearTimeout(messageTimer);
+      challengeMessage=released?'unlocked':'';
+      if(released)messageTimer=setTimeout(()=>{challengeMessage='';refresh();},3500);
+    }
+    runtime.checkChallenge();
+    refresh();
+  }});
+  function submitScore({id,gameId,score}){
+    if(challengeEnabled())void challengeSync.submit({id,gameId,score});
   }
   function recordPractice(record){
     practiceWriter.save(record);
-    if(challengeEnabled()){
-      void syncChallenge({gameId:record.gameId,score:record.score,finishedAt:record.finishedAt});
-    }
+    submitScore(record);
   }
   async function connectAgent(agentId){
     if(hookConnections.get(agentId)?.pending)return;
@@ -202,7 +205,7 @@ export function apply(ctx){
       let response=await request();
       if(response.status===404){
         // The missing route did not reach the installer. Recheck the host before trying once more.
-        await syncChallenge();
+        await challengeSync.refresh();
         if(unloaded)return;
         if(!challengeError&&challenge?.scope==='local'&&!challenge.bridgeError)response=await request();
         if(response.status===404){
@@ -235,7 +238,7 @@ export function apply(ctx){
       h(PracticePanel,{locale:language,catalog:GAME_CATALOG,store:practiceRecords,revision:practiceRevision,rules:practiceRules,
         storageError:BACKUP_WORDS[language][practiceError],onImported:()=>practiceChanged(null)}),
       h(AgentChallengeSettings,{...form,feedback:challengeEdit?feedback:null,status:challenge,failed:challengeError,
-        onRefresh:()=>void syncChallenge(),hookConnections,onConnectAgent:connectAgent})
+        onRefresh:()=>void challengeSync.refresh(),hookConnections,onConnectAgent:connectAgent})
     );
   }
   function StageHost(){
@@ -273,7 +276,9 @@ export function apply(ctx){
             pixelLabel(bootError?(resumeError?shared.discardSavedRound:shared.retry):shared.reload)),
           h('button',{'data-braingames-action':true,type:'button',onClick:()=>{dismissErrors=true;refresh();}},pixelLabel(shared.inviteDismiss)))):null,
       challengeNotice&&challengeLocked()&&s.mode!=='foreground'&&!s.loading?h(ChallengePopup,{locale:language,status:challenge,
-        onDismiss:()=>setChallengeNotice(false),
+        failed:challengeError,pending:pendingScore,saving,saveFailed:settingsError&&editedField==='agentChallengeScope',
+        onDismiss:()=>setChallengeNotice(false),onRefresh:()=>void challengeSync.refresh(),
+        onDisable:preferences.getSnapshot().writable?()=>void savePreference('agentChallengeScope','off'):null,
         onPlay:api.status().ready&&(s.canStart||s.hasRound)?()=>run(()=>api.open()):null}):null);
   }
   const runtime=createGameRuntime({games:GAME_CATALOG,canFit,enabledGameIds:[],autoInvite:false,onChange:refresh,onInputGuardChange:setGuard,
@@ -286,10 +291,17 @@ export function apply(ctx){
       const mod=await require.async(game.chunk);if(unloaded)return null;
       return mod.mountBundledStage(host,{...callbacks,practiceRules:practiceRules[game.id],
         onPracticeRecord:recordPractice,onPracticePart:practiceWriter.savePart,
+        onPracticeStart:round=>challengeSync.start(round),
+        getChallengeTarget:id=>challengeLocked()?(preferences.getSnapshot().value.agentChallengeTargets?.[id]??DEFAULT_CHALLENGE_TARGETS[id]):null,
+        onChallengeReached:submitScore,
         getGameCopy:requested=>localizedGameCopy(game.id,requested??language),
         getReturnFocus:()=>returnFocus,onModeChange(mode,reason){
-        if(mode==='foreground'){openError='';viewportFailure=null;const baseline=snapshot('activation-baseline');attention.observe(baseline,baseline.readiness.generation);}
-        callbacks.onModeChange(mode,reason);
+        if(mode==='foreground'){
+          openError='';viewportFailure=null;
+          const baseline=snapshot('activation-baseline');
+          attention.observe(baseline,baseline.readiness.generation);
+          callbacks.onModeChange(mode,reason,{sessionId:currentSessionId,taskRuns:taskRuns(baseline)});
+        }else callbacks.onModeChange(mode,reason);
       },loadResource:async name=>{
         const url=new URL('api/braingames/resource',document.baseURI);url.searchParams.set('name',name);
         const response=await fetch(url,{signal:resourceAbort.signal});
@@ -340,9 +352,9 @@ export function apply(ctx){
     diagnostics(){return{...api.status(),taskState:snapshot(),inputGuard:{foreground:guardState.foreground,reserved:guardBindings.length,heldCodes:guardState.heldCodes},stage:runtime.diagnostics().stage,preferences:{status:preferences.getSnapshot().status,value:preferences.getSnapshot().value,writable:preferences.getSnapshot().writable,saving,error:settingsError},error:bootError||openError,restoreFailed:resumeError};},
     async open(options){
       setChallengeNotice(false);
-      if(!await api.ready)throw Error(bootError||'dsh-braingames 设置尚未就绪');
+      if(!api.status().ready&&!await api.ready)throw Error(bootError||'dsh-braingames 设置尚未就绪');
       const baseline=snapshot('activation-baseline');attention.observe(baseline,baseline.readiness.generation);
-      const result=await runtime.open(options);
+      const result=await runtime.open({...options,sessionId:options?.sessionId??currentSessionId,taskRuns:taskRuns(baseline)});
       if(result.reason==='viewport'){
         const game=GAME_CATALOG.find(item=>item.id===result.gameId);
         viewportFailure={game,fromResize:false};refresh();
@@ -386,15 +398,16 @@ export function apply(ctx){
       const challengeSignature=JSON.stringify([value.agentChallengeScope,value.agentChallengeTargets]);
       if(challengeSignature!==challengePreferences){
         challengePreferences=challengeSignature;
-        if(!challengeEnabled())challengeNotice=false;
-        void syncChallenge();
+        if(!challengeEnabled()){challengeNotice=false;challengeMessage='';}
+        void challengeSync.configure(value.agentChallengeScope??'off');
+        runtime.checkChallenge();
       }
     }
     changed('preferences');refresh();
   }
   ctx.effect(()=>preferences.subscribe(syncPreferences),'BrainGames preferences');
   ctx.effect(()=>ctx.connection.generation.subscribe(()=>{
-    if(preferencesReady&&ctx.connection.generation.getSnapshot())void syncChallenge();
+    if(preferencesReady&&challengeEnabled()&&ctx.connection.generation.getSnapshot())void challengeSync.refresh();
   }),'BrainGames challenge reconnect');
   ctx.effect(()=>ctx.locale.subscribe(()=>{
     const next=pluginLanguage(ctx.locale.getSnapshot().active);
@@ -403,7 +416,7 @@ export function apply(ctx){
   }),'BrainGames language');
   window.brainGames=api;syncPreferences();api.ready=startBootstrap();
   ctx.effect(()=>async()=>{
-    unloaded=true;resolveHost(null);resourceAbort.abort();await runtime.dispose();releaseGuard();
+    unloaded=true;clearTimeout(messageTimer);challengeSync.dispose();resolveHost(null);resourceAbort.abort();await runtime.dispose();releaseGuard();
     if(window.brainGames===api)delete window.brainGames;
   },'BrainGames unload');
 }

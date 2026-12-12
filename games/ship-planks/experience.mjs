@@ -66,6 +66,7 @@ export function mountGame(host,options={}){
   root.dataset.urgent=String(!!session.task&&ANSWER_MS-session.task.elapsedMs<=WARNING_MS&&!session.motion&&!session.growth&&!voyage);
   for(const name of ['loading','welcome','result','error'])$(name).hidden=!(view===name||name==='result'&&view==='finished');
   const playing=['playing','paused'].includes(view);
+  if(playing)options.onPracticeScore?.(session.stats.built);
   $('core').hidden=!playing;$('lobby').hidden=playing;
   $('sites').hidden=!playing;$('lives').hidden=!playing;
   $('boat-hit').hidden=!playing;$('move-whale').hidden=!playing;

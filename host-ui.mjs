@@ -32,12 +32,14 @@ function challengeResult(status, locale) {
   return CHALLENGE_WORDS[locale].result(game.title, `${score} ${scoreUnit(game, score)}`, `${targetScore} ${scoreUnit(game, targetScore)}`);
 }
 
-export function ChallengePopup({locale, status, onDismiss, onPlay}) {
+export function ChallengePopup({locale, status, onDismiss, onPlay, onDisable, onRefresh, failed, pending, saving, saveFailed}) {
   const copy = CHALLENGE_WORDS[locale];
   const {game} = localizedGameCopy(status.gameId, locale);
   const pixel = label => h('span', {'data-pixel-text': true}, label);
+  const waiting = pending && localizedGameCopy(pending.gameId, locale).game;
+  const result = waiting && `${waiting.title} ${pending.score} ${scoreUnit(waiting, pending.score)}`;
   const score = (label, value) => h('div', null,
-    h('dt', null, pixel(label)),
+    h('dt', null, label),
     h('dd', null, pixel(`${value} ${scoreUnit(game, value)}`)));
   return h(PixelPopup, {modal: true, lang: locale === 'zh' ? 'zh-CN' : 'en',
     'data-braingames-challenge-modal': true, 'aria-labelledby': 'braingames-challenge-title',
@@ -47,11 +49,17 @@ export function ChallengePopup({locale, status, onDismiss, onPlay}) {
   h('div', {id: 'braingames-challenge-detail'},
     h('p', {className: 'braingames-challenge-game-name'}, pixel(game.title)),
     h('dl', {className: 'braingames-challenge-scoreboard'},
-      score(copy.roundScore, status.score), score(copy.goalScore, status.targetScore)),
-    h('p', {className: 'braingames-popup-detail'}, pixel(copy.resume))),
+      score(pending ? copy.confirmedScore : pixel(copy.roundScore), status.score), score(pixel(copy.goalScore), status.targetScore)),
+    h('p', {className: 'braingames-popup-detail'}, pixel(copy.resume)),
+    failed ? h('p', {role: 'alert', className: 'braingames-popup-detail'}, pending ? copy.syncFailed(result) : copy.readFailed) :
+      pending ? h('p', {role: 'status', className: 'braingames-popup-detail'}, copy.syncing(result)) : null,
+    saveFailed ? h('p', {role: 'alert', className: 'braingames-popup-detail'}, SETTINGS_WORDS[locale].saveFailed) : null),
   h('div', {className: 'braingames-popup-actions'},
     h('button', {type: 'button', onClick: onDismiss}, pixel(copy.dismiss)),
-    onPlay ? h('button', {type: 'button', 'data-braingames-action': true, onClick: onPlay}, pixel(copy.play)) : null));
+    onPlay ? h('button', {type: 'button', 'data-braingames-action': true, onClick: onPlay}, pixel(copy.play)) : null),
+  h('div', {className: 'braingames-challenge-recovery'},
+    h('button', {type: 'button', onClick: onRefresh, disabled: saving}, copy.retrySync),
+    onDisable ? h('button', {type: 'button', onClick: onDisable, disabled: saving}, copy.disable) : null));
 }
 
 export const SETTINGS_FIELDS = SETTINGS_WORDS.zh.groups.flatMap(group => group.settings.map(([field]) => field));
@@ -123,7 +131,8 @@ export function AgentChallengeSettings({locale, catalog, state, saving, feedback
         onChange: () => void onChange('agentChallengeScope', mode)}), h('span', null, copy[mode])))),
     h('p', {className: 'braingames-setting-note'}, copy.note),
     status?.localAvailable === false ? h('p', {className: 'braingames-setting-note'}, copy.windows) : null,
-    failed ? h('p', {role: 'alert', className: 'braingames-agent-feedback'}, copy.readFailed) : null,
+    failed ? h('p', {role: 'alert', className: 'braingames-agent-feedback'}, copy.readFailed, ' ',
+      h('button', {type: 'button', className: 'braingames-challenge-button', onClick: onRefresh}, copy.retrySync)) : null,
     scope !== 'off' && (current || !failed) ? h('div', {role: 'status', className: 'braingames-challenge-status',
       'data-braingames-challenge-state': phase},
       h('strong', null, copy[phase]),
