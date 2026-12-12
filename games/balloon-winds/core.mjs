@@ -3,8 +3,7 @@ import {COMPACT_VIEWPORT} from '../../runtime/game-catalog.mjs';
 import {difficultyAt, ROUND_MS} from './difficulty.mjs';
 
 export const MIN_VIEW = COMPACT_VIEWPORT;
-export const FLIGHT_BOUNDS = {left: 14, right: 86, bottom: 14, top: 74};
-const GOALS = {left: 20, right: 80, bottom: 18, top: 70};
+export const FLIGHT_BOUNDS = {left: 0, right: 100, bottom: 0, top: 100};
 const START = {x: 30, y: 45};
 const FIRST_STAR_X = 40;
 const ORIGIN = {x: 0, y: 0};
@@ -44,6 +43,24 @@ function range(min, max, unit, anchor = 0) {
 
 function canUse(point, wind) {
   return inside(plus(point, wind)) || inside(plus(point, signedWind(wind, -1)));
+}
+
+// A flight may end at the star OR by using up all clouds. Keep wrong turns
+// playable. Exclude only branches that would force a boundary dead end.
+// Runs on a deal or landing, never per frame. At most five clouds.
+function canFly(position, target, clouds, wind, direction) {
+  const point = plus(position, signedWind(wind, direction));
+  if (!inside(point)) return false;
+  if (same(point, target) || clouds.length === 1) return true;
+  const rest = clouds.filter(other => other !== wind);
+  return rest.some(next => canFly(point, target, rest, next, 1) || canFly(point, target, rest, next, -1));
+}
+
+export function flightOptions({position, target, clouds}) {
+  return clouds.map(wind => ({
+    add: canFly(position, target, clouds, wind, 1),
+    subtract: canFly(position, target, clouds, wind, -1),
+  }));
 }
 
 function regroups(position, amount, sign) {
@@ -127,7 +144,7 @@ function* routesTo(position, target, level, plan, values, flexible, maximum) {
   }
 }
 
-function addCandidates(route, position, target, level, random, includeDetour) {
+function addCandidates(route, position, target, level, random, includeDetour, largestWind) {
   const winds = [...route];
   const delta = difference(target, position);
   const {unit, steps} = level;
@@ -157,7 +174,7 @@ function addCandidates(route, position, target, level, random, includeDetour) {
   }
 
   const extras = [];
-  const values = range(0, level.axes === 1 ? 20 : 40, unit);
+  const values = range(0, largestWind, unit);
   for (const x of values) {
     for (const y of level.axes === 1 ? [0] : values) {
       if (level.operations === steps && x && y) continue;
@@ -171,17 +188,17 @@ function addCandidates(route, position, target, level, random, includeDetour) {
   return winds.length === level.clouds ? shuffle(winds, random) : null;
 }
 
-function nextPuzzle(position, level, random, serial, fixedTarget, relaxed = false) {
-  const flexible = Boolean(fixedTarget) || relaxed;
-  const tutorial = level.axes === 1 && (!fixedTarget || fixedTarget.y === position.y);
-  const largestWind = tutorial ? 20 : 40;
+function nextPuzzle(position, level, random, serial, flexible = false) {
+  const tutorial = level.axes === 1;
+  const largestWind = tutorial ? 20 : level.stage <= 4 ? 25 : 40;
   const maximum = flexible ? 100 : largestWind;
   const values = shuffle(range(flexible ? 0 : level.unit, largestWind, level.unit), random);
   const plans = routePlans(level, tutorial, flexible, random);
-  const xs = fixedTarget ? [fixedTarget.x] : tutorial && serial === 0 ? [FIRST_STAR_X]
-    : shuffle(range(GOALS.left, GOALS.right, level.unit, position.x), random);
-  const ys = fixedTarget ? [fixedTarget.y] : tutorial ? [position.y]
-    : shuffle(range(GOALS.bottom, GOALS.top, level.unit, position.y), random);
+  // A wide board need not require long moves, especially during warm-up.
+  const reach = level.stage <= 4 ? 30 : 34;
+  const nearby = anchor => shuffle(range(Math.max(0, anchor - reach), Math.min(100, anchor + reach), level.unit, anchor), random);
+  const xs = tutorial && serial === 0 ? [FIRST_STAR_X] : nearby(position.x);
+  const ys = tutorial ? [position.y] : nearby(position.y);
 
   for (const plan of plans) {
     const firstX = plan.signs[plan.movesX.indexOf(true)] ?? 0;
@@ -191,12 +208,12 @@ function nextPuzzle(position, level, random, serial, fixedTarget, relaxed = fals
       for (const y of ys) {
         const target = {x, y};
         if (same(target, position)) continue;
-        if (!fixedTarget && !tutorial) {
+        if (!tutorial) {
           const delta = difference(target, position);
           if (!delta.x || !delta.y || Math.abs(delta.x) + Math.abs(delta.y) < 15) continue;
         }
         for (const route of routesTo(position, target, level, plan, values, flexible, maximum)) {
-          const winds = addCandidates(route, position, target, level, random, !flexible && serial % 3 === 2);
+          const winds = addCandidates(route, position, target, level, random, !flexible && serial % 3 === 2, largestWind);
           if (winds) return {target, winds};
         }
       }
@@ -236,6 +253,7 @@ export class ScreenFlight {
   #place({target, winds}, minimum) {
     const s = this.state;
     s.serial++;
+    s.history = [];
     s.target = target;
     s.minimum = minimum;
     s.clouds = winds.map((wind, index) => ({...wind, id: s.serial + '-' + index}));
@@ -245,7 +263,7 @@ export class ScreenFlight {
     const s = this.state;
     const level = difficultyAt(s.stars);
     const puzzle = nextPuzzle(s.position, level, this.random, s.serial) ??
-      nextPuzzle(s.position, level, this.random, s.serial, null, true);
+      nextPuzzle(s.position, level, this.random, s.serial, true);
     if (!puzzle) throw Error('当前坐标无法生成本关路线');
     s.stage = level.stage;
     s.remainingMs = remainingMs;
@@ -253,34 +271,23 @@ export class ScreenFlight {
     this.#place(puzzle, level.steps);
   }
 
-  draftPosition(point) {
+  get stranded() {
     const s = this.state;
-    const level = difficultyAt(s.stars);
-    const snap = (value, anchor, min, max) => {
-      const unit = level.unit;
-      const offset = Math.round((value - anchor) / unit);
-      return anchor + unit * Math.max(Math.ceil((min - anchor) / unit), Math.min(Math.floor((max - anchor) / unit), offset));
-    };
-    return {
-      x: snap(point.x, s.target.x, FLIGHT_BOUNDS.left, FLIGHT_BOUNDS.right),
-      y: level.axes === 1 && s.position.y === s.target.y
-        ? s.position.y : snap(point.y, s.target.y, FLIGHT_BOUNDS.bottom, FLIGHT_BOUNDS.top),
-    };
+    return !s.loss && s.clouds.length > 0 && !flightOptions(s).some(move => move.add || move.subtract);
   }
 
-  relocate(point) {
+  undo() {
     const s = this.state;
-    const next = this.draftPosition(point);
-    if (!s.hearts || s.loss || same(next, s.position) || same(next, s.target)) return false;
-    const level = difficultyAt(s.stars);
-    const previousRandom = this.random.getState();
-    const puzzle = nextPuzzle(next, level, this.random, s.serial, s.target);
-    if (!puzzle) {
-      this.random.restore(previousRandom);
-      return false;
+    if (s.loss || !s.hearts) return false;
+    const previous = s.history?.pop();
+    if (!previous) {
+      // Pre-undo checkpoints lack spent clouds. Rescue only a real dead end.
+      if (!this.stranded) return false;
+      this.#deal(s.remainingMs);
+      return true;
     }
-    s.position = next;
-    this.#place(puzzle, level.steps);
+    s.position = previous.position;
+    s.clouds.splice(previous.index, 0, previous.wind);
     return true;
   }
 
@@ -295,6 +302,7 @@ export class ScreenFlight {
   #lose(reason) {
     const s = this.state;
     s.hearts--;
+    s.history = [];
     s.loss = reason;
     s.clouds = [];
     s.remainingMs = 0;
@@ -313,8 +321,10 @@ export class ScreenFlight {
     const point = this.endpoint(id, direction);
     if (!point) throw Error('该风无法抵达屏幕内的落点');
     const s = this.state;
+    const index = s.clouds.findIndex(wind => wind.id === id);
+    const [wind] = s.clouds.splice(index, 1);
+    (s.history ??= []).push({position: s.position, wind, index});
     s.position = point;
-    s.clouds = s.clouds.filter(wind => wind.id !== id);
     if (same(point, s.target)) {
       s.stars++;
       this.#deal();

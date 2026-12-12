@@ -77,8 +77,21 @@
   background: #c5b694;
 }
 .braingames-challenge-scoreboard > div { padding: 6px 8px; background: #fff7e3; overflow-wrap: anywhere; }
-.braingames-challenge-scoreboard dt { font-size: 16px; line-height: 20px; }
-.braingames-challenge-scoreboard dd { margin: 0; font-size: 20px; line-height: 26px; }
+.braingames-challenge-scoreboard dt { font-size: 18px; line-height: 24px; }
+.braingames-challenge-scoreboard dd { margin: 0; font-size: 22px; line-height: 28px; }
+.braingames-challenge-recovery { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.braingames-challenge-recovery button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  padding: 4px 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.braingames-challenge-recovery button:disabled { opacity: .55; cursor: wait; }
+[data-braingames-challenge-modal] [role="alert"] { color: #87331c; }
 
 [data-composer-card]:has([data-braingames-challenge-anchor]) [data-composer-input] {
   cursor: pointer;

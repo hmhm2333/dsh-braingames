@@ -223,9 +223,20 @@ export class FishSchool {
       end: reactionAt + REACTION_MS,
       side,
     };
+    const readyWait = this.time - this.readyAt;
     this.readyAt = this.capture.end + NET_CD_MS;
     this.updateActor();
-    this.recordDecision(fish, 'scoop', this.time - fish.born, 0);
+    if (this.onPracticeDecision) {
+      // Only count choices that the player could actually distinguish.
+      const choices = this.fish.filter(other => other === fish || (!other.locked && other.deadline > this.time));
+      const different = choices.some(other => other.born !== fish.born);
+      this.recordDecision(fish, 'scoop', readyWait, 0, {
+        selectable: choices.length,
+        arrivalRank: different ? 1 + choices.filter(other => other.born < fish.born).length : null,
+        tied: choices.some(other => other !== fish && other.born === fish.born),
+        clickToContactMs: this.capture.contactAt - this.time,
+      });
+    }
     return true;
   }
 
@@ -258,9 +269,9 @@ export class FishSchool {
     this.effects = this.effects.filter(effect => this.time < effect.at + effect.duration);
   }
 
-  recordDecision(fish, outcome, responseMs, cooldownMs) {
+  recordDecision(fish, outcome, responseMs, cooldownMs, choice) {
     this.onPracticeDecision?.({atMs: this.time, level: this.tier + 1, outcome, responseMs,
-      fishId: fish.id, kind: fish.evolves ? 'evolving' : 'ordinary', cooldownMs});
+      fishId: fish.id, kind: fish.evolves ? 'evolving' : 'ordinary', cooldownMs, fishAgeMs: this.time - fish.born, ...choice});
   }
 
   resolveDepartures() {

@@ -5,8 +5,8 @@ import {applyCopy} from '../../runtime/apply-copy.mjs';
 import {mountControlGuide} from '../../runtime/control-guide.mjs';
 import {mountGameRecords} from '../../runtime/game-records.mjs';
 import {createPixelText} from '../../runtime/pixel-text.mjs';
-import {ScreenFlight, MIN_VIEW, same, signedWind} from './core.mjs';
-import {placeClouds, placeCoordinatePins, balloonScale, CLOUD_W, CLOUD_H, PIN_W, PIN_H} from './layout.mjs';
+import {ScreenFlight, MIN_VIEW, same, signedWind, flightOptions} from './core.mjs';
+import {boardLayout, placeClouds, placeCoordinatePins, balloonScale, CLOUD_W, CLOUD_H, PIN_W, PIN_H} from './layout.mjs';
 import {difficultyAt, ROUND_MS} from './difficulty.mjs';
 import {drawRuleArt, flightDuration, hoveringCloud, loadMotion, makeScene, motionSample, MISS_MS} from './scene.mjs';
 
@@ -49,10 +49,10 @@ export function mountGame(host, options) {
   let width = 0, height = 0, small = false, ready = false, disposed = false, pending = false;
   let presented = false, frozen = false, recovery = 0, raf = null, last = null;
   let canReplay = true, canRandom = Boolean(options.canRandom), best = 0;
-  let answerSince = null, clock = 0, lastPaint = 0, batchAt = 0, batchSerial = 0, edgeUntil = 0;
-  const toScreen = ({x, y}) => ({x: x * width / 100, y: (100 - y) * height / 100});
-  const toScreenWind = ({x, y}) => ({x: x * width / 100, y: -y * height / 100});
-  const toBoard = ({x, y}) => ({x: x * 100 / width, y: 100 - y * 100 / height});
+  let answerSince = null, clock = 0, lastPaint = 0, batchAt = 0, batchSerial = 0;
+  let board, control, offset = saved?.offset ?? {x: 0, y: 0};
+  const frame = () => board.frame(session.state.position, session.state.target, drag?.draft ?? offset);
+  const mix = (a, b, t) => ({x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t});
 
   function playing() { return Boolean(session?.state.hearts || missStart !== null); }
   function available() {
@@ -65,8 +65,10 @@ export function mountGame(host, options) {
     const blocked = !available();
     for (const button of buttons) {
       button.disabled = !presented || frozen || small;
-      button.setAttribute('aria-disabled', String(blocked));
+      button.setAttribute('aria-disabled', String(blocked || button.hasAttribute('data-unavailable')));
     }
+    hide($('undo'), !control || !playing() || !presented || frozen || Boolean(flight || drag));
+    $('undo').disabled = blocked;
     hide($('pilot'), !playing() || !presented || frozen || Boolean(flight));
     $('pilot').disabled = !presented || frozen || small;
     $('pilot').setAttribute('aria-disabled', String(!available()));
@@ -113,15 +115,28 @@ export function mountGame(host, options) {
     }
 
     const state = session.state;
-    const target = toScreen(state.target);
+    options.onPracticeScore?.(state.stars);
+    const start = frame();
+    let target = start.target;
     const actorScale = balloonScale(width, height);
-    const sample = flight ? motionSample(art, {...flight, from: toScreen(flight.from), to: toScreen(flight.to), wind: toScreenWind(flight.wind)}) : null;
-    const point = sample?.position ?? toScreen(drag?.draft ?? state.position);
+    let sample, current = state.position;
+    if (flight) {
+      const end = flight.hit ? {position: target, target} :
+        board.frame(flight.to, state.target, board.pan(offset, flight.to, state.target));
+      sample = motionSample(art, {...flight, from: start.position,
+        to: end.position, wind: board.vector(flight.wind)});
+      current = mix(flight.from, flight.to, sample.progress);
+      target = mix(target, end.target, sample.progress);
+    }
+    const point = sample?.position ?? start.position;
     const animate = !reduced.matches;
     visualPlaces = new Map(state.clouds.map(wind => [
       wind.id, hoveringCloud(places.get(wind.id), wind.id, clock, clock - batchAt, animate),
     ]));
-    scene.paint(state, visualPlaces, {flight, sample, position: point, target, actorScale, clock, animate,
+    const collected = Boolean(sample?.atTarget && flight.hit);
+    const pins = placeCoordinatePins(point, target, width, actorScale);
+    if (collected) pins.current.x = point.x;
+    scene.paint(state, visualPlaces, {flight, sample, position: point, target, pins, collected, actorScale, clock, animate,
       missAge: missStart === null ? null : clock - missStart, dragging: Boolean(drag)});
     for (const button of buttons) {
       // Keep the launched cloud's hit region until landing, when the controls are rebuilt.
@@ -131,21 +146,20 @@ export function mountGame(host, options) {
       const opacity = launched ? '0' : String(Math.round(cloud.opacity * 100) / 100);
       if (button.style.opacity !== opacity) button.style.opacity = opacity;
     }
-    setText($('current'), coordinates(toBoard(point)));
+    setText($('current'), coordinates(current));
     setText($('target'), coordinates(state.target));
     const heat = String(Math.ceil(100 * state.remainingMs / ROUND_MS));
     if ($('heat').getAttribute('aria-valuenow') !== heat) $('heat').setAttribute('aria-valuenow', heat);
     setText($('flight-status'), language.text('hearts','{count} 颗心').replace('{count}',state.hearts));
-    const pins = placeCoordinatePins(width, height, point, target, actorScale, places.values());
     at($('current'), pins.current.x, pins.current.y);
     at($('target'), pins.target.x, pins.target.y);
-    hide($('target'), Boolean(sample?.atTarget && flight.hit));
+    hide($('target'), collected);
     hide($('current'), false);
     const pilot = scene.pilotAt(point, actorScale);
     at($('pilot'), pilot.x, pilot.y);
     at($('resume'), pilot.x, pilot.y);
 
-    const tip = state.loss === 'timeout' ? language.game.feedback.cold : state.loss === 'wind' ? language.game.feedback.spent : edgeUntil > clock ? language.game.feedback.edge : '';
+    const tip = state.loss === 'timeout' ? language.game.feedback.cold : state.loss === 'wind' ? language.game.feedback.spent : '';
     hide($('tip'), !tip || !presented || Boolean(flight || drag));
     if (!$('tip').hidden) {
       setText($('tip'), tip);
@@ -160,25 +174,57 @@ export function mountGame(host, options) {
       batchSerial = state.serial;
       batchAt = clock;
     }
-    places = placeClouds(width, height, {...state, position: toScreen(state.position), target: toScreen(state.target)}, places);
-    buttons = state.clouds.map(wind => {
+    offset = board.pan(offset, state.position, state.target);
+    const {position, target} = frame();
+    const moves = flightOptions(state);
+    const stranded = !state.loss && moves.length > 0 && !moves.some(move => move.add || move.subtract);
+    const hasHistory = Boolean(state.history?.length);
+    control = null;
+    if (hasHistory || stranded) {
+      const undo = $('undo');
+      const {feedback} = language.game;
+      const label = !stranded ? feedback.undo : hasHistory ? feedback.stranded : feedback.redeal;
+      setText(undo, label);
+      if (stranded) setText($('announce'), label);
+      undo.toggleAttribute('data-stranded', stranded);
+      const compact = stranded && width < 450;
+      undo.toggleAttribute('data-narrow', compact);
+      const w = !stranded ? 78 : compact ? 90 : 150;
+      control = {x: position.x < width / 2 ? width - w / 2 - 4 : w / 2 + 4,
+        y: compact ? 34 : 25, w, h: compact ? 64 : 44};
+      at(undo, control.x, control.y);
+    }
+    places = placeClouds(width, height, {...state, position, target, control}, places);
+    buttons = state.clouds.map((wind, index) => {
+      const {add, subtract} = moves[index];
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'cloud';
       button.dataset.wind = wind.id;
       button.tabIndex = -1;
       button.textContent = coordinates(wind);
-      button.setAttribute('aria-label', language.text('cloud','点云 {point}').replace('{point}',coordinates(wind)));
-      button.title = language.game.feedback.controls;
+      const copy = language.game.feedback;
+      const hint = add && subtract ? '' : add ? copy.onlyAdd : subtract ? copy.onlySubtract : copy.unavailable;
+      if (hint) button.dataset.hint = hint;
+      button.toggleAttribute('data-unavailable', !add && !subtract);
+      button.title = hint || copy.controls;
+      button.setAttribute('aria-label', language.text('cloud','点云 {point}').replace('{point}',coordinates(wind)) + ' ' + button.title);
+      const choose = direction => {
+        if (direction === 1 ? add : subtract) launch(wind, direction);
+        else if (available()) {
+          setText($('announce'), hint);
+          if (!reduced.matches) button.animate([{backgroundColor: '#ffe6ae'}, {backgroundColor: 'transparent'}], 320);
+        }
+      };
       button.style.width = CLOUD_W + 'px';
       button.style.height = CLOUD_H + 'px';
       button.addEventListener('click', event => {
-        if (event.detail > 0) launch(wind, 1);
+        if (event.detail > 0) choose(1);
       });
       button.addEventListener('auxclick', event => {
         if (event.button !== 2) return;
         event.preventDefault();
-        launch(wind, -1);
+        choose(-1);
       });
       return button;
     });
@@ -197,15 +243,7 @@ export function mountGame(host, options) {
     if (!available() || hold.isPressed()) return;
     if (countAnswer()) { redraw(); return; }
     flight = newFlight(wind, direction);
-    if (!flight) {
-      edgeUntil = clock + 1300;
-      setText($('announce'), language.game.feedback.edge);
-      redraw();
-      schedule();
-      return;
-    }
     answerSince = null;
-    edgeUntil = 0;
     setText($('announce'), direction === 1 ? language.game.feedback.add : language.game.feedback.subtract);
     updateInputs();
     redraw();
@@ -216,18 +254,16 @@ export function mountGame(host, options) {
     if (!available()) return;
     if (countAnswer()) { redraw(); return; }
     answerSince = null;
-    const origin = {...session.state.position};
+    const origin = offset;
     drag = {origin, draft: origin};
     $('pilot').setAttribute('data-dragging', '');
-    edgeUntil = 0;
     updateInputs();
     redraw();
     schedule();
   }
 
   function movedPoint(dx, dy) {
-    const {x, y} = toScreen(drag.origin);
-    return session.draftPosition(toBoard({x: x + dx, y: y + dy}));
+    return board.pan({x: drag.origin.x + dx, y: drag.origin.y + dy}, session.state.position, session.state.target);
   }
 
   function moveDrag(dx, dy) {
@@ -254,20 +290,24 @@ export function mountGame(host, options) {
 
   function endDrag(active, dx, dy) {
     if (!active || !drag) return;
-    const point = movedPoint(dx, dy);
+    offset = movedPoint(dx, dy);
     drag = null;
     $('pilot').removeAttribute('data-dragging');
-    const context = options.onPracticeDecision && decisionContext(point);
-    if (session.relocate(point)) {
-      if (context) options.onPracticeDecision({...context, outcome: 'relocate'});
-      rebuildClouds();
-      setText($('announce'), language.game.feedback.moved.replace('{point}', coordinates(point)));
-    } else if (!same(point, session.state.position)) {
-      setText($('announce'), same(point, session.state.target) ? language.game.feedback.needsWind : language.game.feedback.unreachable);
-    }
-    updateInputs();
+    rebuildClouds();
     armAnswer();
     redraw();
+  }
+
+  function undoMove() {
+    if (!available() || hold.isPressed()) return;
+    if (countAnswer()) { redraw(); return; }
+    const context = decisionContext();
+    if (!session.undo()) return;
+    options.onPracticeDecision?.({...context, outcome: context.puzzle === session.state.serial ? 'undo' : 'redeal'});
+    setText($('announce'), language.game.feedback.landed.replace('{point}', coordinates(session.state.position)));
+    rebuildClouds();
+    redraw();
+    schedule();
   }
 
   function cancelDrag() {
@@ -345,15 +385,16 @@ export function mountGame(host, options) {
         flight.elapsed += dt;
         if (flight.elapsed >= flightDuration(art, flight.hit)) {
           const context = options.onPracticeDecision && decisionContext(flight.to);
+          offset = board.pan(offset, flight.to, session.state.target);
           const result = session.land(flight.id, flight.direction);
           if (context) options.onPracticeDecision({...context, outcome: result, wind: flight.id,
             direction: flight.direction, windX: flight.wind.x, windY: flight.wind.y});
           flight = null;
           if (result === 'miss') showLoss();
           else {
-            rebuildClouds();
             const point = coordinates(session.state.position);
             setText($('announce'), result === 'star' ? language.game.feedback.star.replace('{point}', point) : language.game.feedback.landed.replace('{point}', point));
+            rebuildClouds();
             armAnswer();
           }
           changed = true;
@@ -370,7 +411,6 @@ export function mountGame(host, options) {
         options.onViewChange();
         changed = true;
       }
-      if (edgeUntil && edgeUntil <= clock) { edgeUntil = 0; changed = true; }
       if (changed || now - lastPaint >= 31) {
         redraw();
         if (changed && !playing() && !$('replay').disabled) $('replay').focus({preventScroll: true});
@@ -417,6 +457,7 @@ export function mountGame(host, options) {
       hold?.cancel({untilRelease: true});
       width = nextWidth;
       height = nextHeight;
+      board = boardLayout(width, height);
       scene.resize(width, height);
       if (saved) restore();
       else if (session) {
@@ -458,10 +499,10 @@ export function mountGame(host, options) {
     try {
       if (!await options.beforePlay() || !presented || disposed || small) return;
       if (language.selectNext()) applyLanguage();
+      offset = {x: 0, y: 0};
       session = new ScreenFlight({seed: seed()});
       flight = null;
       missStart = null;
-      edgeUntil = 0;
       places = new Map();
       batchSerial = 0;
       rebuildClouds();
@@ -508,6 +549,7 @@ export function mountGame(host, options) {
       canMove: available, onGrab() {}, onActivate: beginDrag, onMove: moveDrag,
       onDrop: endDrag, onCancel: cancelDrag, onTap() {}, onError: fail,
     });
+    $('undo').addEventListener('click', undoMove);
     $('resume').addEventListener('click', () => Promise.resolve(options.onResume()).catch(fail));
     for (const id of ['start', 'replay']) $(id).addEventListener('click', () => void start());
     $('random').addEventListener('click', () => {
@@ -533,7 +575,7 @@ export function mountGame(host, options) {
       miss: missStart !== null, errors: [...errors], session: session ? structuredClone(session.state) : null,
       viewport: {width, height}, best}),
     checkpoint: () => !ready || errors.length ? null : saved ?? (session ? {version: 2, language: language.id,
-      session: session.checkpoint(), missAge: missStart === null ? null : clock - missStart,
+      session: session.checkpoint(), offset, missAge: missStart === null ? null : clock - missStart,
       flight: flight ? {id: flight.id, direction: flight.direction, elapsed: flight.elapsed} : null} : null),
     setFrozen(value) {
       frozen = value;

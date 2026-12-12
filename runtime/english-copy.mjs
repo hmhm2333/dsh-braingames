@@ -98,16 +98,18 @@ export const EN_GAMES = {
     ruleNote: 'Ride the clouds to the star.',
     feedback: {
       controls: 'Left click adds the offset. Right click subtracts.',
-      edge: 'Out of bounds',
+      onlyAdd: 'Left +',
+      onlySubtract: 'Right −',
+      unavailable: 'No move',
       cold: "Time's up",
       spent: 'Out of wind',
       timeout: "Time's up. Lose a heart.",
       empty: 'Out of wind. Lose a heart.',
       add: "Added this cloud's offset.",
       subtract: "Subtracted this cloud's offset.",
-      moved: 'Moved to {point}. New clouds are ready.',
-      needsWind: 'Use clouds to reach the star.',
-      unreachable: "The remaining clouds can't reach the star.",
+      undo: 'Undo',
+      stranded: 'No moves\nUndo',
+      redeal: 'No moves\nNew',
       star: 'Got the star at {point}.',
       landed: 'Landed at {point}.'
     }

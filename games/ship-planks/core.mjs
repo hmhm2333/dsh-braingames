@@ -17,6 +17,9 @@ export const MAX_LIVES=3;
 export const INTRO_PATCH=PATCHES.find(p=>p.cells.length===STAGES[0].cells);
 const weighted=(weights,random)=>{let roll=random();for(let i=0;i<weights.length;i++){roll-=weights[i];if(roll<0)return i;}return weights.length-1;};
 export function randomSource(seed){return createRandom(seed);}
+export function preferSimilarOutline(stage,streak,placed){
+ return stage>=5 && streak>=4 && placed>0 && placed%12===0;
+}
 export class RepairSession{
  constructor({seed=1}={}){
   if(!Number.isInteger(seed)||seed<0||seed>0xffffffff)throw RangeError('Invalid seed');
@@ -25,7 +28,9 @@ export class RepairSession{
  }
  wantedLoad(){return weighted(this.progress.weights(),this.random);}
  makeSite(previous=null){
-  const n=this.progress.current.cells,wanted={load:this.wantedLoad(),complexity:weighted(this.progress.complexityWeights(),this.random)},chain=chooseChain(n,this.sites,wanted,this.recent,this.random),material=chain[n];
+  // No extra discrimination in the first 60 independent repairs or after a miss.
+  const preferPair=previous!==null&&preferSimilarOutline(this.progress.current.stage,this.progress.streak,this.stats.placed);
+  const n=this.progress.current.cells,wanted={load:this.wantedLoad(),complexity:weighted(this.progress.complexityWeights(),this.random)},chain=chooseChain(n,this.sites,wanted,this.recent,this.random,preferPair),material=chain[n];
   const origins=LEAK_ORIGINS.filter(p=>this.sites.every(s=>separated(p,s))&&(!previous||separated(p,previous))).map(p=>({...p,age:material.cells.reduce((sum,[x,y])=>sum+this.deckIndex.get((p.x+x*10)+','+(p.y+y*10)).repairs,0),tie:this.random()})).sort((a,b)=>a.age-b.age||a.tie-b.tie);
   for(const origin of origins){const site={id:this.nextSiteId,x:origin.x,y:origin.y,...material,chain,wait:0},sites=[...this.sites,site];if(sites.every(s=>walkPath(s,sites))){this.nextSiteId++;return site;}}
   throw Error('No reachable space for another leak');

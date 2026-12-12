@@ -1,5 +1,6 @@
 import {LOBBY_COMPANION_BASELINE, LOBBY_COMPANION_SIZE, VERDICT_CROSS} from '../../runtime/presentation.mjs';
 import {ROUND_MS} from './difficulty.mjs';
+import {basketLift, PIN_W, PIN_H} from './layout.mjs';
 
 const ART_URL = new URL('./assets/motion.json', import.meta.url);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -56,7 +57,7 @@ export function motionSample(motion, flight) {
   const t = ease(approach);
   const cloud = {x: mix(flight.cloudAt.x, dock.x, t),
     y: mix(flight.cloudAt.y, dock.y, t) - Math.sin(Math.PI * approach) * 15};
-  return {cel, frame, position, angle, cloud, left: flight.wind.x < 0,
+  return {cel, frame, approach: t, progress, position, angle, cloud, left: flight.wind.x < 0,
     atTarget: frame >= motion.landingFrame, done: frame >= end};
 }
 
@@ -155,9 +156,54 @@ export function makeScene(canvas, art) {
     ctx.restore();
   }
 
-  function drawHearts(position, hearts, actorScale) {
+  function line(a, b, color) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+
+  function leader(point, pin, color) {
+    line(point, {
+      x: pin.x + clamp(point.x - pin.x, 6 - PIN_W / 2, PIN_W / 2 - 6),
+      y: pin.y + clamp(point.y - pin.y, 1 - PIN_H / 2, PIN_H / 2 - 1),
+    }, color);
+  }
+
+  function marker(point, radius, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(point.x) - radius, Math.round(point.y) - radius, 2 * radius + 1, 2 * radius + 1);
+  }
+
+  function drawMarkers(position, target, pins, collected, actorScale, animate, clock) {
+    const dx = Math.abs(target.x - position.x), dy = target.y - position.y;
+    // The two centers stay fixed. Size the decoration to the available pixels.
+    const gap = Math.max(dx, Math.abs(dy));
+    const radius = collected ? 3 : Math.min(3, Math.floor(gap / 3));
+    leader(position, pins.current, '#386688');
+    if (!collected) {
+      leader(target, pins.target, '#b87b2c');
+      const pulse = animate ? (Math.sin(clock / 245) + 1) / 2 : 0;
+      const scale = clamp(Math.hypot(dx, dy) / 19, .55, 1 + .085 * pulse);
+      if (dy < -12 && dx < 44 * actorScale + 12) {
+        ctx.fillStyle = '#fff9e4e6';
+        ctx.beginPath();
+        ctx.arc(target.x, target.y, 15 * scale, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+      cel(star, target, {scaleX: scale, scaleY: scale});
+      if (scale >= 1 && pulse > .2) glint(target.x + 14, target.y - 10, pulse > .74 ? 3 : 2, pulse * .72);
+    }
+    if (radius) marker(position, radius + 1, '#fffdf1');
+    if (!collected) marker(target, gap >= 5 ? 1 : 0, '#c07916');
+    marker(position, radius, '#285d85');
+  }
+
+  function drawHearts(position, hearts) {
     const x = clamp(Math.round(position.x) - 25, 3, canvas.width - 53);
-    const y = Math.min(canvas.height - 18, Math.round(position.y + 28 + 17 * actorScale));
+    const y = Math.min(canvas.height - 18, Math.round(position.y + 16));
     ctx.fillStyle = '#faedcf';
     ctx.fillRect(x, y, 50, 17);
     ctx.strokeStyle = '#806746';
@@ -232,7 +278,7 @@ export function makeScene(canvas, art) {
       ctx.imageSmoothingEnabled = false;
     },
     clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); },
-    paint(state, places, {flight, sample, position, target, actorScale, clock, animate, missAge, dragging}) {
+    paint(state, places, {flight, sample, position, target, pins, collected, actorScale, clock, animate, missAge, dragging}) {
       this.clear();
       for (const wind of state.clouds) {
         if (wind.id === flight?.id) continue;
@@ -249,21 +295,18 @@ export function makeScene(canvas, art) {
       }
       const sway = animate && !flight ? Math.sin(clock / 570) * (dragging ? .036 : .030) : 0;
       const dip = animate && missAge !== null ? 6 * Math.sin(Math.PI * missAge / MISS_MS) : 0;
-      const actorPosition = dip ? {x: position.x, y: position.y + dip} : position;
+      const actorPosition = {x: position.x, y: position.y + dip - basketLift(actorScale)};
       const breath = animate ? -.015 * (1 + Math.sin(clock / 310)) : 0;
+      line(actorPosition, position, '#386688');
       drawCraft(balloon, actorPosition, actorScale, sway, state.remainingMs / ROUND_MS, breath);
-      if (!flight || !sample.atTarget || !flight.hit) {
-        const pulse = animate ? (Math.sin(clock / 245) + 1) / 2 : 0;
-        const scale = 1 + .085 * pulse;
-        cel(star, target, {scaleX: scale, scaleY: scale});
-        if (pulse > .2) glint(target.x + 14, target.y - 10, pulse > .74 ? 3 : 2, pulse * .72);
-      }
       if (flight) {
-        cel(art.layers.cloud[sample.cel - 1], sample.cloud, {scaleX: 1.13, scaleY: 1.14});
-        cel(art.layers.gust[sample.cel - 10], position, {angle: sample.angle});
+        const cloud = {...sample.cloud, y: sample.cloud.y - basketLift(actorScale) * sample.approach};
+        cel(art.layers.cloud[sample.cel - 1], cloud, {scaleX: 1.13, scaleY: 1.14});
+        cel(art.layers.gust[sample.cel - 10], actorPosition, {angle: sample.angle});
       }
-      if (catching && sample.atTarget) pickUpStar(balloon, sample.frame, position, target, actorScale, animate);
-      drawHearts(position, state.hearts, actorScale);
+      drawMarkers(position, target, pins, collected, actorScale, animate, clock);
+      if (catching && collected) pickUpStar(balloon, sample.frame, actorPosition, target, actorScale, animate);
+      drawHearts(pins.current, state.hearts);
       if (missAge !== null) missMark(position, missAge, animate);
     },
     drawLobby(companion, finished) {
@@ -277,7 +320,7 @@ export function makeScene(canvas, art) {
         {x: point.x + pose.palm[0], y: point.y + pose.palm[1]}, {scaleX: .72, scaleY: .72});
     },
     pilotAt(position, scale) {
-      return {x: position.x + stand.pilot[0] * scale, y: position.y + stand.pilot[1] * scale};
+      return {x: position.x + stand.pilot[0] * scale, y: position.y - basketLift(scale) + stand.pilot[1] * scale};
     },
   };
 }

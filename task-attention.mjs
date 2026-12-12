@@ -1,3 +1,14 @@
+// Missing status is not a finished task, even when the directory still has a row.
+export function taskRuns(snapshot){
+  const runs=new Map();
+  if(snapshot.syncState!=='ready')return runs;
+  const {applicationDirectory,nativeStatus,running}=snapshot.coverage;
+  const unknown=new Set([...nativeStatus.missingIds,...running.unknownIds]);
+  const active=new Set(snapshot.runningSessionIds);
+  for(const id of applicationDirectory.ids)if(!unknown.has(id))runs.set(id,active.has(id));
+  return runs;
+}
+
 // Task state can request a single trip to the background, never a permanent gate.
 export function createTaskAttentionMonitor(){
   let health=null,generation=null,active=new Set();

@@ -15,6 +15,7 @@ button:disabled { cursor: default; pointer-events: none; }
   width: var(--pin-width); height: var(--pin-height); text-align: center;
   padding: 1px 0; font: 700 14px/19px Consolas, monospace;
 }
+#current { color: #204b69; background: #edf5f7; border-color: #567e98; }
 #target { background: #fff0c4; border-color: #bd8a43; }
 .cloud {
   position: absolute; transform: translate(-50%, -50%); border: 0; background: transparent; padding: 0 0 1px;
@@ -24,9 +25,26 @@ button:disabled { cursor: default; pointer-events: none; }
   content: ""; position: absolute; inset: 3px 0; z-index: -1; pointer-events: none;
   clip-path: polygon(2% 49%,12% 36%,24% 31%,32% 17%,40% 8%,54% 12%,65% 19%,77% 26%,91% 45%,99% 58%,95% 79%,83% 91%,18% 93%,6% 81%);
 }
+.cloud[data-hint]::after {
+  content: attr(data-hint); position: absolute; top: 33px; left: 50%;
+  transform: translateX(-50%); white-space: nowrap;
+  background: #fff5d9; color: #62451f; border: 1px solid #b99561;
+  padding: 0 4px; font: 13px/16px system-ui, sans-serif; text-shadow: none;
+}
+.cloud[data-unavailable]::after { color: #555; border-color: #999; background: #eee; }
 .cloud:hover:not([aria-disabled="true"])::before, .cloud:focus-visible::before { background: #fff6d43a; }
 .cloud:focus-visible { outline: 2px solid #455a60; outline-offset: -4px; }
 .cloud[aria-disabled="true"] { cursor: default; }
+#undo {
+  position: absolute; transform: translate(-50%, -50%); white-space: nowrap;
+  padding: 4px 9px; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--gold); box-shadow: 0 2px 0 #8e734c;
+  font: 14px/20px system-ui, sans-serif;
+}
+#undo[data-stranded] { background: #ffe2a4; }
+#undo[data-narrow] { width: 82px; padding: 4px; white-space: pre-line; }
+#undo:hover { background: #fff9e9; }
+#undo:active { box-shadow: none; }
 #pilot, #resume {
   position: absolute; width: 58px; height: 58px; transform: translate(-50%, -50%); background: transparent;
   border: 0; clip-path: inset(0 round 20%); padding: 0;

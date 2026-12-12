@@ -5,6 +5,14 @@ export function createGameRuntime({games,loadStage,chooseGame,canFit=()=>true,on
   let intent=0,disposed=false,disposePromise=null,roundChosen=false;
   let enabled=new Set(enabledGameIds),invitationEnabled=autoInvite,useRecommendation=recommendByTask,keepVisible=keepVisibleOnPause,requireRunning=inviteRequireRunning,requireNoUnread=inviteRequireNoUnread;
   let presentation='hidden',busy=false,eligible=false,invited=false,error='';
+  const aggregate=Symbol('aggregate');
+  let waitingFor=null;
+  function bindTask({sessionId,taskRuns}={}){
+    // Hosts without session metadata can only report a single busy episode.
+    if(!taskRuns){waitingFor=busy?aggregate:null;return;}
+    if(sessionId==null&&taskRuns.size===1)sessionId=taskRuns.keys().next().value;
+    waitingFor=taskRuns.get(sessionId)===true?sessionId:null;
+  }
   const notify=()=>onChange();
   const runState=()=>stage?.getRunState()??{view:null,hasRound:false};
   const playable=()=>games.filter(game=>enabled.has(game.id)&&canFit(game));
@@ -13,8 +21,14 @@ export function createGameRuntime({games,loadStage,chooseGame,canFit=()=>true,on
   function status(){return{gameId:current.id,presentation,mode:stage?.getMode()??'background',resident:stage!==null,loading:loading!==null||closing!==null||changing!==null||reloading!==null||selection!==null||restorePromise!==null,selecting:selection!==null,error,
     ...runState(),canStart:enabled.size>0,canReplay:enabled.has(current.id),canRandom:alternatives().length>0,autoInvite:invitationEnabled,enabledGameIds:[...enabled],recommendByTask:useRecommendation,keepVisibleOnPause:keepVisible,inviteRequireRunning:requireRunning,inviteRequireNoUnread:requireNoUnread};}
   function availability(){stage?.setKeepVisible?.(keepVisible);stage?.setAvailability({canReplay:enabled.has(current.id),canRandom:alternatives().length>0});}
-  function modeChanged(mode){if(disposed)return;presentation=mode==='foreground'?'active':stage?.isVisible()?'frozen':'hidden';notify();}
-  function cancelIntent(){++intent;const previous=selection;selection=null;previous?.controller.abort();}
+  function modeChanged(mode,reason,task){
+    if(disposed||reason==='unload')return;
+    // A frozen game can resume from its own controls without an open() call.
+    if(mode==='foreground'&&presentation!=='active')bindTask(task);
+    if(mode==='background')waitingFor=null;
+    presentation=mode==='foreground'?'active':stage?.isVisible()?'frozen':'hidden';notify();
+  }
+  function cancelIntent(){++intent;waitingFor=null;const previous=selection;selection=null;previous?.controller.abort();}
   function closeStage(){
     if(closing)return closing;
     if(!stage)return Promise.resolve();
@@ -91,11 +105,12 @@ export function createGameRuntime({games,loadStage,chooseGame,canFit=()=>true,on
   }
   function hide(reason='manual'){cancelIntent();invited=true;stage?.background(reason,{visible:false});presentation='hidden';notify();return status();}
   function dismissInvitation(){if(presentation==='waiting'){invited=true;presentation='hidden';notify();}}
-  function observe({running,ready,attention=false,unread=false}){
+  function observe({running,ready,attention=false,unread=false,taskRuns}){
     if(disposed)return Promise.resolve();
+    const ended=waitingFor===aggregate?!attention&&!running:taskRuns?.get(waitingFor)===false;
+    if(ready&&ended&&presentation==='active')background('task-finished');
     if(!ready||attention){eligible=false;dismissInvitation();return Promise.resolve();}
-    const ended=busy&&!running;busy=running;
-    if(ended&&(presentation==='active'||stage?.getMode()==='foreground'))background('task-finished');
+    busy=running;
     const next=(!requireRunning||running)&&(!requireNoUnread||!unread);
     if(!next){eligible=false;invited=false;dismissInvitation();return Promise.resolve();}
     if(!eligible){eligible=true;invited=false;}
@@ -159,10 +174,11 @@ export function createGameRuntime({games,loadStage,chooseGame,canFit=()=>true,on
     if(disposePromise)return disposePromise;disposed=true;cancelIntent();presentation='hidden';
     disposePromise=(async()=>{try{if(loading)await loading;if(reloading)await reloading;if(changing)await changing;}finally{await closeStage();notify();}})();return disposePromise;
   }
-  function open({start=false}={}){
-    if(restorePromise)return restorePromise.then(()=>open({start}));if(reloading)return reloading;if(changing)return changing;
+  function open(options={}){
+    if(restorePromise)return restorePromise.then(()=>open(options));if(reloading)return reloading;if(changing)return changing;
     if(opening&&presentation==='active')return opening;
-    const pending=present({start});opening=pending;return pending.finally(()=>{if(opening===pending)opening=null;});
+    if(presentation!=='active')bindTask(options);
+    const pending=present({start:options.start});opening=pending;return pending.finally(()=>{if(opening===pending)opening=null;});
   }
-  return{status,open,observe,background,hide,dismissInvitation,configure,random,reload,checkpoint,restore,abandonRestore,dispose,refreshAvailability:availability,diagnostics:()=>({...status(),stage:stage?.getDiagnostics()??null})};
+  return{status,open,observe,background,hide,dismissInvitation,configure,random,reload,checkpoint,restore,abandonRestore,dispose,refreshAvailability:availability,checkChallenge:()=>stage?.checkChallenge?.(),diagnostics:()=>({...status(),stage:stage?.getDiagnostics()??null})};
 }

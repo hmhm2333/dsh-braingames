@@ -3,65 +3,74 @@ import {createRandom} from '../../runtime/random-state.mjs';
 export const CLOUD_W = 70;
 export const CLOUD_H = 43;
 const SLOT_W = CLOUD_W + 8;
-const SLOT_H = CLOUD_H + 10;
-export const PIN_W = 72;
+const SLOT_H = CLOUD_H + 16;
+export const PIN_W = 84;
 export const PIN_H = 23;
 
 export function balloonScale(width, height) {
   return Math.min(1, width / 430, height / 610);
 }
 
+// The basket hangs above the blue point. Only the labels can move independently.
+export const basketLift = scale => 14 * scale + 16;
+
+export function boardLayout(width, height) {
+  const scale = balloonScale(width, height);
+  const left = 64, right = width - left;
+  const top = Math.ceil(154 * scale + basketLift(scale)) + 4, bottom = height - 66;
+  const unit = Math.min(right - left, bottom - top) / 100;
+  const project = ({x, y}, offset) => ({
+    x: width / 2 + (x - 50) * unit + offset.x,
+    y: (top + bottom) / 2 - (y - 50) * unit + offset.y,
+  });
+  function pan(offset, position, target) {
+    const p = project(position, offset), t = project(target, offset);
+    return {
+      x: offset.x + Math.max(left - Math.min(p.x, t.x), Math.min(0, right - Math.max(p.x, t.x))),
+      y: offset.y + Math.max(top - Math.min(p.y, t.y), Math.min(0, bottom - Math.max(p.y, t.y))),
+    };
+  }
+  function frame(position, target, offset) {
+    return {position: project(position, offset), target: project(target, offset)};
+  }
+  return {project, pan, frame, vector: ({x, y}) => ({x: x * unit, y: -y * unit})};
+}
+
 function intersects(a, b) {
   return Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 }
 
-function balloonFootprint(position, scale) {
-  const top = 154 * scale;
-  return {x: position.x, y: position.y + (55 - top) / 2, w: 124, h: top + 55};
-}
+export function placeCoordinatePins(position, star, width, scale) {
+  const current = {x: position.x, y: position.y + 27};
+  const target = {x: star.x, y: star.y + 27};
+  const dx = star.x - position.x, dy = star.y - position.y;
+  const spacing = PIN_W + 10;
+  if (Math.abs(dx) >= spacing) return {current, target};
 
-function pinAt(width, height, x, y) {
-  const left = Math.ceil(PIN_W / 2) + 3;
-  const top = Math.ceil(PIN_H / 2) + 3;
-  return {
-    x: Math.max(left, Math.min(width - left, Math.round(x))),
-    y: Math.max(top, Math.min(height - top, Math.round(y))),
-    w: PIN_W, h: PIN_H,
-  };
-}
-
-function nearestClearPin(width, height, preferred, obstacles) {
-  const clear = pin => obstacles.every(obstacle => !intersects(pin, obstacle));
-  if (clear(preferred)) return preferred;
-
-  // The nearest free center lies on a viewport or expanded obstacle edge.
-  const xs = new Set([preferred.x, 0, width]);
-  const ys = new Set([preferred.y, 0, height]);
-  for (const {x, y, w, h} of obstacles) {
-    const dx = (w + PIN_W) / 2 + 3;
-    const dy = (h + PIN_H) / 2 + 3;
-    xs.add(Math.floor(x - dx)).add(Math.ceil(x + dx));
-    ys.add(Math.floor(y - dy)).add(Math.ceil(y + dy));
+  if (Math.abs(dy) <= 18) {
+    // Spread the two captions, keeping their order even at the board edges.
+    const margin = (spacing + PIN_W) / 2 + 4;
+    const mid = Math.max(margin, Math.min(width - margin, (position.x + star.x) / 2));
+    const side = dx < 0 ? -1 : 1;
+    current.x = mid - side * spacing / 2;
+    target.x = mid + side * spacing / 2;
+    current.y = target.y = Math.max(position.y, star.y) + 27;
+  } else if (dy < -18 && dy > -154 * scale - basketLift(scale) - 45) {
+    // A star above the basket may be over the fabric. Leave the pilot clear.
+    const clearance = 44 * scale + PIN_W / 2 + 6;
+    const side = dx < 0 ? -1 : 1;
+    const x = position.x + side * Math.max(clearance, Math.abs(dx) + PIN_W / 2 + 19);
+    target.x = x >= PIN_W / 2 + 4 && x <= width - PIN_W / 2 - 4
+      ? x : position.x - side * clearance;
+    target.y = star.y;
+  } else if (dy > 18 && dy < 80) {
+    // Keep both the current caption and its hearts away from the star below.
+    const side = dx > 0 ? -1 : 1;
+    const gap = PIN_W / 2 + 17;
+    const x = position.x + side * gap;
+    current.x = x >= PIN_W / 2 + 4 && x <= width - PIN_W / 2 - 4 ? x : star.x - side * gap;
+    current.y = position.y - 2;
   }
-  let best;
-  let bestDistance = Infinity;
-  for (const x of xs) for (const y of ys) {
-    const pin = pinAt(width, height, x, y);
-    const distance = (pin.x - preferred.x) ** 2 + (pin.y - preferred.y) ** 2;
-    if (distance < bestDistance && clear(pin)) {
-      best = pin;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
-
-export function placeCoordinatePins(width, height, position, star, scale, cloudSlots) {
-  const current = pinAt(width, height, position.x, position.y + 11 + 17 * scale);
-  const preferred = pinAt(width, height, star.x, star.y + 28);
-  const landmarks = [current, balloonFootprint(position, scale), {x: star.x, y: star.y, w: 30, h: 30}];
-  const target = nearestClearPin(width, height, preferred, [...landmarks, ...cloudSlots]) ??
-    nearestClearPin(width, height, preferred, landmarks);
   return {current, target};
 }
 
@@ -70,14 +79,20 @@ function slotAxis(size, padding, gap) {
   return Array.from({length: intervals + 1}, (_, index) => padding + index * (size - 2 * padding) / intervals);
 }
 
-export function placeClouds(width, height, {position, target, serial, clouds}, previous = new Map()) {
+export function placeClouds(width, height, {position, target, serial, clouds, control}, previous = new Map()) {
+  const scale = balloonScale(width, height);
+  const pins = placeCoordinatePins(position, target, width, scale);
+  const top = 154 * scale + basketLift(scale);
   const block = [
-    balloonFootprint(position, balloonScale(width, height)),
-    {x: target.x, y: target.y + 3, w: 110, h: 92},
+    {x: position.x, y: position.y - top / 2, w: 100 * scale + 10, h: top + 16},
+    {x: target.x, y: target.y, w: 42, h: 42},
+    {...pins.current, y: pins.current.y + 11, w: PIN_W + 12, h: 58},
+    {...pins.target, w: PIN_W + 12, h: PIN_H + 12},
+    ...(control ? [control] : []),
   ];
   const random = createRandom(serial, 3598);
   const xs = slotAxis(width, 40, Math.max(SLOT_W, Math.floor(width / 14)));
-  const ys = slotAxis(height, 25, Math.max(SLOT_H, Math.floor(height / 15)));
+  const ys = slotAxis(height, 33, Math.max(SLOT_H, Math.floor(height / 15)));
   const slots = [];
   for (const y of ys) {
     for (const x of xs) {

@@ -76,6 +76,7 @@ function updateUI(force=false){
   const showName=!!session.arrival&&session.arrival.elapsedMs<GUEST_NAME_MS;
   const key=`${session.phase}:${session.revision}:${showName}`;if(!force&&key===uiKey)return;uiKey=key;const s=session.snapshot();if(frozenVisible&&s.phase==='paused')s.phase='running';
   root.dataset.phase=s.phase;
+  if(s.phase==='running'||s.phase==='paused')options.onPracticeScore?.(s.stats.customersServed);
   for(const id of ['welcome','summary','loading'])$(id).hidden=id!==s.phase;
   const phaseChanged=layoutPhase!==s.phase;
   if(phaseChanged){layoutPhase=s.phase;fitStage();}

@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 
 export function blockReason(locale = Intl.DateTimeFormat().resolvedOptions().locale) {
   return /^zh(?:[-_]|$)/i.test(locale)
-    ? 'BrainGames 暂停接收新任务。本局未达标。达到目标成绩并结算，或在插件选项关闭挑战。'
+    ? 'BrainGames 暂停接收新任务。本局未达标。新一局达到目标后即可恢复，也可以在插件选项关闭挑战。'
     : 'BrainGames has paused new tasks. Your round missed its target. Meet the target in a new round or turn off the challenge in the plugin settings.';
 }
 

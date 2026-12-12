@@ -155,6 +155,7 @@ export function mountGame(host, options) {
   }
 
   function drawRound() {
+    options.onPracticeScore?.(Math.floor(school.swimTime / 1000));
     updateWhale();
     syncFish(scene.draw(school, Boolean(drag)));
     const {lives, effects, capture, netRemaining} = school;
