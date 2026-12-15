@@ -48,12 +48,14 @@
 
 ## 安装
 
-当前插件版本为 `1.3.0`，最低支持 **DeepSeek Harness `0.2.2-rc.1`**（`>=0.2.2-rc.1`）。
+当前插件版本为 `1.3.1`，最低支持 **DeepSeek Harness `0.2.2-rc.1`**（`>=0.2.2-rc.1`）。
+
+**从 1.3.0 升级**　如果升级到 DSH 0.3.0-rc.2 后游戏入口消失，请将插件更新到 1.3.1。这个版本修复了会话状态的读取问题，继续支持 DSH 0.2.2-rc.1 起的旧版。游戏规则和练习记录格式没有变化。
 
 在 DSH「插件」中选择「添加插件」，安装源选择「npm 官方源」，填入以下包名。 [npm 包页面](https://www.npmjs.com/package/dsh-braingames)
 
 ```text
-dsh-braingames@1.3.0
+dsh-braingames@1.3.1
 ```
 
 已配置 `dsh` 命令时，可复制对应的一条。
@@ -61,28 +63,28 @@ dsh-braingames@1.3.0
 **桌面客户端**（使用客户端登记的 `dsh` 命令）
 
 ```bash
-dsh plugin --profile desktop add dsh-braingames@1.3.0
+dsh plugin --profile desktop add dsh-braingames@1.3.1
 ```
 
 **独立 Web**
 
 ```bash
-dsh plugin --profile web add dsh-braingames@1.3.0
+dsh plugin --profile web add dsh-braingames@1.3.1
 ```
 
-也可以在同一入口粘贴 GitHub 安装包地址。 [发行说明](https://github.com/hmhm2333/dsh-braingames/releases/tag/v1.3.0)
+也可以在同一入口粘贴 GitHub 安装包地址。 [发行说明](https://github.com/hmhm2333/dsh-braingames/releases/tag/v1.3.1)
 
 ```text
-https://github.com/hmhm2333/dsh-braingames/releases/download/v1.3.0/dsh-braingames-1.3.0.tgz
+https://github.com/hmhm2333/dsh-braingames/releases/download/v1.3.1/dsh-braingames-1.3.1.tgz
 ```
 
 也可以添加固定版本的 Git 地址。
 
 ```text
-git+https://github.com/hmhm2333/dsh-braingames.git#v1.3.0
+git+https://github.com/hmhm2333/dsh-braingames.git#v1.3.1
 ```
 
-安装后进入会话，点击**任务标题栏中文件按钮左侧的游戏图标**即可开局。空闲时也能手动打开。
+打开已有会话，点击标题栏右侧的**来一局**。切回任务后，点**继续本局**就能接着玩。空闲时也能开局。
 
 ### 从公开源码构建
 

@@ -50,12 +50,14 @@ In **Catch Claude-chan!**, the first group arrives together. Watch the ordinary 
 
 ## Install
 
-The current public release is `1.3.0`. It requires **DeepSeek Harness `0.2.2-rc.1` or later** (`>=0.2.2-rc.1`).
+**Upgrading from 1.3.0**　If the game button disappeared after you upgraded to DSH 0.3.0-rc.2, update the plugin to 1.3.1. This release fixes how the plugin reads session status and keeps support for older hosts starting with DSH 0.2.2-rc.1. Game rules and the practice log format are unchanged.
+
+The current public release is `1.3.1`. It requires **DeepSeek Harness `0.2.2-rc.1` or later** (`>=0.2.2-rc.1`).
 
 In DSH, open **Plugins → Add plugin**, select the npm registry, and enter the following package name. [npm package](https://www.npmjs.com/package/dsh-braingames)
 
 ```text
-dsh-braingames@1.3.0
+dsh-braingames@1.3.1
 ```
 
 If you have the `dsh` command configured, choose the command for your client.
@@ -63,28 +65,28 @@ If you have the `dsh` command configured, choose the command for your client.
 **Desktop client** (use the `dsh` command registered by the client)
 
 ```bash
-dsh plugin --profile desktop add dsh-braingames@1.3.0
+dsh plugin --profile desktop add dsh-braingames@1.3.1
 ```
 
 **Standalone Web**
 
 ```bash
-dsh plugin --profile web add dsh-braingames@1.3.0
+dsh plugin --profile web add dsh-braingames@1.3.1
 ```
 
-You can also paste the GitHub package URL into **Add plugin**. [Release notes](https://github.com/hmhm2333/dsh-braingames/releases/tag/v1.3.0)
+You can also paste the GitHub package URL into **Add plugin**. [Release notes](https://github.com/hmhm2333/dsh-braingames/releases/tag/v1.3.1)
 
 ```text
-https://github.com/hmhm2333/dsh-braingames/releases/download/v1.3.0/dsh-braingames-1.3.0.tgz
+https://github.com/hmhm2333/dsh-braingames/releases/download/v1.3.1/dsh-braingames-1.3.1.tgz
 ```
 
 Or use the Git URL pinned to the same version.
 
 ```text
-git+https://github.com/hmhm2333/dsh-braingames.git#v1.3.0
+git+https://github.com/hmhm2333/dsh-braingames.git#v1.3.1
 ```
 
-After installing, open a conversation and click the **game icon to the left of the file button in the task header**. You can start a game while idle, too.
+Open an existing conversation and click **Play a round** on the right side of the header. Click **Continue** to resume after switching back to work. You can also play while idle.
 
 ### Build from public source
 

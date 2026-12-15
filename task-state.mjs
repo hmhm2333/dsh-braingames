@@ -39,7 +39,7 @@
         pendingQuestions:{state:missingQuestions.length?'partial':'complete-known-union',missingIds:missingQuestions,hostGlobal:'not-verified',validation:'projection normalization and restoration tested in isolated fixtures; live Host coverage not established by this adapter'},
         applicationDirectory:{state:m.readiness.syncState==='ready'&&globalEligibility.unknowns.length===0?'complete-published-union':'incomplete-or-not-ready',generation:m.generation,ids:rows.map(r=>r.id)},
         outsideCurrentApplicationContract:{allServerDescendants:'not-verified; no claim about descendants absent from the published application directory',historicalUnread:'not-requested; native client lifecycle semantics only'},
-        unread:{source:'official uiSession.sessionStatus.completionUnread',semantics:'current-client completion reminders; not message-read or durable cross-client read state',reset:'new UiSession starts empty; reconnect cannot reconstruct missed completion transitions'}},
+        unread:{source:'official uiSession.sessionStatus.completionUnread',semantics:'completion reminders reported by DSH',reset:'follows the host session status baseline on reconnect'}},
       currentClientEligibility:{contract:'official current-client UI states over complete known union',...clientEligibility},
       knownScopeEligibility:{contract:'known union plus available durable question projections and plugin error observations',...knownEligibility},
       strictGlobalEligibility:{contract:'current DSH application, current generation: full published task directory/status union including known children has no native completion reminders or pending attention',...globalEligibility},

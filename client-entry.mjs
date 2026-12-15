@@ -17,6 +17,12 @@ const hostUiCss=__BRAINGAMES_HOST_UI_CSS__;
 const practiceRules=__BRAINGAMES_RULES__;
 
 export function apply(ctx){
+  // 0.2.2 provides its own observable. Newer hosts register it as a Cordis service.
+  if(Object.hasOwn(ctx.uiSession,'sessionStatus'))return activate(ctx);
+  ctx.inject(['uiSession.sessionStatus'],activate);
+}
+
+function activate(ctx){
   let container=null,unloaded=false,resolveHost;
   const hostReady=new Promise(resolve=>{resolveHost=resolve;});
   let revision=0,openError='',guardDispose=null,guardSequence=0,guardUpdating=false,guardSignature='',guardBindings=[];
